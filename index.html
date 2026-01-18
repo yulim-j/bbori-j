@@ -3,36 +3,228 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>뽀리 케어</title>
-    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <title>🐱 뽀리 케어</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/recharts/umd/Recharts.js"></script>
+    <script src="https://unpkg.com/lucide-react"></script>
     <style>
-        body { margin: 0; background-color: #f8fafc; }
+        body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
     </style>
 </head>
 <body>
     <div id="root"></div>
 
     <script type="text/babel">
+        // 라이브러리에서 필요한 컴포넌트 추출
         const { useState, useEffect, useMemo } = React;
+        const { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } = Recharts;
+        const { Plus, Trash2, Activity, Utensils, Scale, AlertCircle, Heart, ChevronRight } = lucide;
 
-        // 여기에 사진에서 보였던 "import..."를 제외한 
-        // "const BboriCare = () => { ..." 부터의 코드를 붙여넣으시면 됩니다.
-        // (단, 'import' 문구들은 위에서 script로 불러왔으므로 삭제해야 합니다.)
+        // --- 초기 데이터 ---
+        const INITIAL_FOOD_DB = [
+            { id: 1, name: '로얄캐닌 레날 (습식)', type: 'wet', kcal_per_g: 1.0, fat_per: 6.0, phos_per: 0.1, safe_pancreas: 'moderate', safe_kidney: 'good' },
+            { id: 2, name: '로얄캐닌 레날 (건사료)', type: 'dry', kcal_per_g: 3.9, fat_per: 17.0, phos_per: 0.5, safe_pancreas: 'caution', safe_kidney: 'good' },
+            { id: 3, name: '냥스푼 (참치/가다랑어)', type: 'snack', kcal_per_g: 0.5, fat_per: 0.01, phos_per: 0.001, safe_pancreas: 'safe', safe_kidney: 'safe' },
+            { id: 4, name: '몬지 벳솔루션 신장', type: 'wet', kcal_per_g: 1.2, fat_per: 7.7, phos_per: 0.09, safe_pancreas: 'moderate', safe_kidney: 'safe' },
+            { id: 5, name: '아이시아 아이케어 (수프)', type: 'snack', kcal_per_g: 0.4, fat_per: 0.2, phos_per: 0.14, safe_pancreas: 'safe', safe_kidney: 'good' },
+            { id: 6, name: '캣냠 (갈치)', type: 'snack', kcal_per_g: 0.6, fat_per: 0.01, phos_per: 0.12, safe_pancreas: 'safe', safe_kidney: 'good' },
+            { id: 7, name: '챠오츄르 (신장용)', type: 'snack', kcal_per_g: 0.6, fat_per: 0.2, phos_per: 0.17, safe_pancreas: 'safe', safe_kidney: 'moderate' },
+        ];
 
-        function App() {
-            // 여기에 복사한 코드를 넣으세요
+        // --- 유틸리티 컴포넌트 ---
+        const Card = ({ children, className = "" }) => (
+            <div className={`bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden ${className}`}>
+                {children}
+            </div>
+        );
+
+        const Badge = ({ type }) => {
+            const styles = {
+                safe: "bg-green-100 text-green-700 border-green-200",
+                good: "bg-blue-50 text-blue-600 border-blue-100",
+                moderate: "bg-yellow-50 text-yellow-600 border-yellow-100",
+                caution: "bg-red-50 text-red-600 border-red-100",
+            };
+            const labels = {
+                safe: "안심", good: "좋음", moderate: "보통", caution: "주의",
+            };
             return (
-                <div className="p-4">
-                    {/* 어플 내용 */}
+                <span className={`text-xs px-2 py-0.5 rounded-full border ${styles[type] || styles.moderate}`}>
+                    {labels[type]}
+                </span>
+            );
+        };
+
+        // --- 메인 앱 컴포넌트 ---
+        function BboriCare() {
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [weightLogs, setWeightLogs] = useState(() => {
+                const saved = localStorage.getItem('bbori_weights');
+                return saved ? JSON.parse(saved) : [
+                    { date: '2024-01-01', weight: 3.9 },
+                    { date: '2025-01-01', weight: 2.9 },
+                    { date: '2026-01-09', weight: 2.9 },
+                    { date: '2026-01-18', weight: 3.1 },
+                ];
+            });
+
+            const [dietLogs, setDietLogs] = useState(() => {
+                const saved = localStorage.getItem('bbori_diets');
+                return saved ? JSON.parse(saved) : [];
+            });
+
+            useEffect(() => {
+                localStorage.setItem('bbori_weights', JSON.stringify(weightLogs));
+                localStorage.setItem('bbori_diets', JSON.stringify(dietLogs));
+            }, [weightLogs, dietLogs]);
+
+            const [newWeight, setNewWeight] = useState('');
+            const [selectedFoodId, setSelectedFoodId] = useState(INITIAL_FOOD_DB[0].id);
+            const [foodAmount, setFoodAmount] = useState('');
+            const [todayCondition, setTodayCondition] = useState({ vomit: false, diarrhea: false, water: false });
+
+            const getTodayDate = () => new Date().toISOString().split('T')[0];
+
+            const handleAddWeight = () => {
+                if (!newWeight) return;
+                setWeightLogs([...weightLogs, { date: getTodayDate(), weight: parseFloat(newWeight) }]);
+                setNewWeight('');
+            };
+
+            const handleAddDiet = () => {
+                if (!foodAmount) return;
+                const food = INITIAL_FOOD_DB.find(f => f.id === parseInt(selectedFoodId));
+                const newLog = {
+                    id: Date.now(),
+                    date: getTodayDate(),
+                    foodId: food.id,
+                    foodName: food.name,
+                    amount: parseFloat(foodAmount),
+                    calories: food.kcal_per_g * parseFloat(foodAmount),
+                    fatRisk: food.safe_pancreas,
+                    phosRisk: food.safe_kidney,
+                };
+                setDietLogs([newLog, ...dietLogs]);
+                setFoodAmount('');
+            };
+
+            const deleteDietLog = (id) => {
+                setDietLogs(dietLogs.filter(log => log.id !== id));
+            };
+
+            const todayLogs = dietLogs.filter(log => log.date === getTodayDate());
+            const todayStats = useMemo(() => {
+                return todayLogs.reduce((acc, curr) => ({
+                    calories: acc.calories + curr.calories,
+                    count: acc.count + 1,
+                    fatRiskCount: curr.fatRisk === 'caution' ? acc.fatRiskCount + 1 : acc.fatRiskCount,
+                }), { calories: 0, count: 0, fatRiskCount: 0 });
+            }, [todayLogs]);
+
+            const TARGET_KCAL = 160;
+
+            return (
+                <div className="min-h-screen bg-slate-50 pb-20">
+                    <header className="bg-white px-6 py-5 sticky top-0 z-10 border-b border-slate-100 flex justify-between items-center shadow-sm">
+                        <div>
+                            <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">🐱 뽀리 케어</h1>
+                            <p className="text-[10px] text-slate-500">15살 뽀리의 건강 관리</p>
+                        </div>
+                        <div className="text-right">
+                            <p className="text-xs font-medium text-slate-500">현재 체중</p>
+                            <p className="text-lg font-bold text-indigo-600">{weightLogs[weightLogs.length - 1]?.weight} kg</p>
+                        </div>
+                    </header>
+
+                    <main className="p-4 max-w-md mx-auto space-y-6">
+                        {activeTab === 'dashboard' && (
+                            <div className="space-y-4">
+                                <Card className="p-5 bg-gradient-to-br from-indigo-50 to-white border-indigo-100">
+                                    <h2 className="text-md font-bold mb-4 flex items-center gap-2">
+                                        <Activity size={18} className="text-indigo-500"/> 오늘의 뽀리
+                                    </h2>
+                                    <div className="flex justify-between items-end mb-2">
+                                        <span className="text-xs text-slate-500">섭취 칼로리</span>
+                                        <span className="text-xl font-bold">{todayStats.calories.toFixed(0)} <small className="text-slate-400">/ {TARGET_KCAL} kcal</small></span>
+                                    </div>
+                                    <div className="w-full bg-slate-200 rounded-full h-2 mb-4">
+                                        <div className="bg-indigo-500 h-2 rounded-full" style={{ width: `${Math.min((todayStats.calories / TARGET_KCAL) * 100, 100)}%` }}></div>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2 text-center">
+                                        <div className="bg-white p-2 rounded-xl border border-slate-100">
+                                            <p className="text-[10px] text-slate-400">췌장염 위험</p>
+                                            <p className={todayStats.fatRiskCount > 0 ? "text-red-500 font-bold text-xs" : "text-green-500 font-bold text-xs"}>
+                                                {todayStats.fatRiskCount > 0 ? "⚠️ 주의" : "✅ 안전"}
+                                            </p>
+                                        </div>
+                                        <div className="bg-white p-2 rounded-xl border border-slate-100">
+                                            <p className="text-[10px] text-slate-400">식사 횟수</p>
+                                            <p className="text-slate-700 font-bold text-xs">{todayStats.count}회</p>
+                                        </div>
+                                    </div>
+                                </Card>
+                                <div className="space-y-2">
+                                    {todayLogs.map(log => (
+                                        <div key={log.id} className="bg-white p-3 rounded-xl border border-slate-100 flex justify-between items-center shadow-sm">
+                                            <span className="text-sm font-medium text-slate-700">{log.foodName} ({log.amount}g)</span>
+                                            <button onClick={() => deleteDietLog(log.id)} className="text-slate-300"><Trash2 size={16}/></button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'weight' && (
+                            <div className="space-y-4">
+                                <Card className="p-4">
+                                    <h2 className="text-md font-bold mb-4 flex items-center gap-2"><Scale size={18}/> 체중 변화</h2>
+                                    <div className="h-48 w-full">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <LineChart data={weightLogs}>
+                                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                                                <XAxis dataKey="date" hide />
+                                                <YAxis domain={[2.5, 4.0]} hide />
+                                                <Tooltip />
+                                                <Line type="monotone" dataKey="weight" stroke="#6366f1" strokeWidth={3} dot={{r: 4}} />
+                                            </LineChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </Card>
+                                <div className="flex gap-2">
+                                    <input type="number" step="0.1" value={newWeight} onChange={e => setNewWeight(e.target.value)} className="flex-1 p-3 border rounded-xl" placeholder="3.1" />
+                                    <button onClick={handleAddWeight} className="bg-indigo-600 text-white px-4 rounded-xl font-bold">기록</button>
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'diet' && (
+                            <Card className="p-5">
+                                <h2 className="text-md font-bold mb-4 flex items-center gap-2"><Utensils size={18}/> 식사 기록</h2>
+                                <select value={selectedFoodId} onChange={e => setSelectedFoodId(e.target.value)} className="w-full p-3 border rounded-xl mb-3 bg-white text-sm">
+                                    {INITIAL_FOOD_DB.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                                </select>
+                                <div className="flex gap-2">
+                                    <input type="number" value={foodAmount} onChange={e => setFoodAmount(e.target.value)} className="flex-1 p-3 border rounded-xl" placeholder="그램(g)" />
+                                    <button onClick={handleAddDiet} className="bg-indigo-600 text-white px-4 rounded-xl font-bold">추가</button>
+                                </div>
+                            </Card>
+                        )}
+                    </main>
+
+                    <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-3 flex justify-around text-[10px] font-bold text-slate-400">
+                        <button onClick={() => setActiveTab('dashboard')} className={activeTab === 'dashboard' ? "text-indigo-600" : ""}>홈</button>
+                        <button onClick={() => setActiveTab('weight')} className={activeTab === 'weight' ? "text-indigo-600" : ""}>체중</button>
+                        <button onClick={() => setActiveTab('diet')} className={activeTab === 'diet' ? "text-indigo-600" : ""}>식사</button>
+                    </nav>
                 </div>
             );
         }
 
         const root = ReactDOM.createRoot(document.getElementById('root'));
-        root.render(<App />);
+        root.render(<BboriCare />);
     </script>
 </body>
 </html>
